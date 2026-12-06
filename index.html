@@ -202,8 +202,7 @@ table.sm{width:100%;border-collapse:collapse;background:var(--card);border-radiu
   <div id="pGridBox"><div class="gridwrap" id="pGrid"></div></div>
 </div></div>
 
-<script>
-const $=id=>document.getElementById(id);
+<script>const $=id=>document.getElementById(id);
 const KEY='uretim_v3';
 const uid=()=>'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const h32=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h*33)^s.charCodeAt(i))>>>0;return h};
@@ -308,6 +307,7 @@ function cv(sk,ci,ri,st){
   st.add(key);
   try{
     if(col.t==='in')return evalInput(r[col.k],sk,st);
+    if(col.t==='calc'&&sk==='satis'&&col.k==='top'&&r.e!==undefined)return r.e===''?0:(parseFloat(r.e)||0);
     if(col.t==='calc')return S.calc(col.k,k=>cv(sk,S.idx(k),ri,st));
     return 0;
   }finally{st.delete(key)}
@@ -688,7 +688,7 @@ async function post(url,body){
 function toRec(tip,x){
   const fx={};
   if(x.x){const m=tip==='u'?{a:'adet',d:'dk',f:'fil'}:{a:'adet',p:'fiyat'};for(const k in x.x)if(m[k])fx[m[k]]=x.x[k]}
-  return tip==='u'?{row:x.r,tarih:x.t,urun:x.u,adet:x.a,dk:x.d,fil:x.f,fx}:{row:x.r,tarih:x.t,urun:x.u,adet:x.a,fiyat:x.p,fx};
+  return tip==='u'?{row:x.r,tarih:x.t,urun:x.u,adet:x.a,dk:x.d,fil:x.f,fx}:{row:x.r,tarih:x.t,urun:x.u,adet:x.a,fiyat:x.p,e:x.e,fx};
 }
 function applyRows(r){
   db.uretim=(r.uretim||[]).map(x=>toRec('u',x));
@@ -770,6 +770,4 @@ else{
   setTimeout(openSettings,300);
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-</script>
-</body>
-</html>
+</script></body></html>
