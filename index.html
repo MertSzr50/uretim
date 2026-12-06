@@ -82,6 +82,7 @@ table.sm{width:100%;border-collapse:collapse;background:var(--card);border-radiu
 #mPick .sheet{padding:0;border-radius:0;max-height:100vh;height:100vh;max-width:none}
 #pGridBox{padding:8px}
 </style>
+<script src="ayar.js"></script>
 </head>
 <body>
 <header>
@@ -162,7 +163,7 @@ table.sm{width:100%;border-collapse:collapse;background:var(--card);border-radiu
 <!-- ALINAN BEDEL -->
 <div class="modal" id="mA"><div class="sheet">
   <h2 style="margin:0 0 6px">Alınan bedel</h2>
-  <p style="font-size:13px;color:var(--mu);margin:0">Şu ana kadar tahsil ettiğin toplam tutar. Sayı ya da formül yazabilirsin, örn. =19974+500</p>
+  <p style="font-size:13px;color:var(--mu);margin:0">Tablodaki G2 hücresine yazılır. Sayı ya da formül girebilirsin, örn. =19974+500</p>
   <div data-ff="faAlinan" data-label="Alınan bedel (₺)" data-sk="satis"></div>
   <button class="btn" id="aSave">Kaydet</button>
   <button class="btn sec" data-close="mA">Vazgeç</button>
@@ -178,23 +179,19 @@ table.sm{width:100%;border-collapse:collapse;background:var(--card);border-radiu
   <p style="font-size:12px;color:var(--mu)">Maliyet = dakika × dakika ücreti + filament<br>Adet maliyeti = maliyet ÷ adet<br>Tane fiyat = adet maliyeti × çarpan</p>
   <button class="btn" id="setSave">Kaydet</button>
   <hr class="sep">
-  <h3 style="margin:0 0 4px">☁️ Google Sheets senkron</h3>
-  <p style="font-size:12px;color:var(--mu);margin:0 0 4px">Telefon, bilgisayar ve Google tablon aynı kayıtları görür. Kurulum adımları için kurulum yazısına bak.</p>
-  <label>Anahtar (şifre, kendin belirle)</label><input id="syKey" autocomplete="off" placeholder="örn: mert-2026-xyz">
-  <button class="btn sec" id="syCopy">1) Kurulum kodunu kopyala</button>
-  <label>Web uygulaması adresi</label><input id="syUrl" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
-  <button class="btn" id="syConnect">2) Bağlan ve senkronla</button>
-  <button class="btn sec" id="syNow">Şimdi senkronla</button>
-  <button class="btn sec" id="syImport">Google tablosundaki verileri içe aktar</button>
-  <button class="btn sec" id="syOff">Bağlantıyı kes</button>
+  <h3 style="margin:0 0 4px">☁️ Google tablosu bağlantısı</h3>
+  <p style="font-size:12px;color:var(--mu);margin:0 0 4px" id="syText">Uygulama tablondaki ÜRETİM ve gönderilen sekmelerini doğrudan okur ve yazar. Değişiklikler birkaç saniyede iki yöne de yansır.</p>
+  <div id="syUrlBox"><label>Web uygulaması adresi</label><input id="syUrl" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec"></div>
+  <label>Anahtar (şifre)</label><input id="syKey" type="password" autocomplete="off" placeholder="Apps Script'e yazdığın şifre">
+  <button class="btn" id="syConnect">Kaydet ve bağlan</button>
+  <button class="btn sec" id="syNow">Şimdi yenile</button>
+  <button class="btn sec" id="syOff">Anahtarı bu cihazdan sil</button>
   <small class="hint" id="syInfo"></small>
   <hr class="sep">
   <button class="btn sec" id="exCsvU">Üretim CSV</button>
   <button class="btn sec" id="exCsvS">Satış CSV</button>
-  <button class="btn sec" id="exJson">Yedek al (JSON)</button>
-  <button class="btn sec" id="imJson">Yedekten yükle</button>
-  <button class="btn sec" id="seed">Tablodaki kayıtları yükle (üretim + satış)</button>
-  <button class="btn del" id="clear">Her şeyi sil</button>
+  <button class="btn sec" id="exJson">Ürün ve ayar yedeği al (JSON)</button>
+  <button class="btn sec" id="imJson">Ürün ve ayar yedeğini yükle</button>
   <button class="btn sec" data-close="mSet">Kapat</button>
   <input type="file" id="file" accept=".json" class="hide">
 </div></div>
@@ -205,197 +202,9 @@ table.sm{width:100%;border-collapse:collapse;background:var(--card);border-radiu
   <div id="pGridBox"><div class="gridwrap" id="pGrid"></div></div>
 </div></div>
 
-<script type="text/plain" id="gsCode">// Üretim Maliyet uygulaması - Google Sheets senkron kodu
-// Bu kod, tablonun içindeki Apps Script'e yapıştırılır (Uzantılar > Apps Script).
-
-const ANAHTAR = "BURAYA_ANAHTAR";
-const VERI = "Veri";
-
-function doGet() {
-  return cevap({ ok: true, mesaj: "Üretim senkron çalışıyor" });
-}
-
-function doPost(e) {
-  let req;
-  try {
-    req = JSON.parse(e.postData.contents);
-  } catch (x) {
-    return cevap({ ok: false, hata: "Bozuk istek" });
-  }
-  if (req.key !== ANAHTAR) return cevap({ ok: false, hata: "Anahtar yanlış" });
-
-  const kilit = LockService.getScriptLock();
-  kilit.waitLock(25000);
-  try {
-    if (req.action === "sync") return cevap(senkron(req));
-    if (req.action === "import") return cevap(iceAktar());
-    return cevap({ ok: false, hata: "Bilinmeyen işlem" });
-  } catch (err) {
-    return cevap({ ok: false, hata: String(err) });
-  } finally {
-    kilit.releaseLock();
-  }
-}
-
-function cevap(o) {
-  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(
-    ContentService.MimeType.JSON
-  );
-}
-
-function veriSayfasi() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(VERI);
-  if (!sh) {
-    sh = ss.insertSheet(VERI);
-    sh.getRange("A:B").setNumberFormat("@");
-    sh.getRange("F:F").setNumberFormat("@");
-    sh.appendRow(["koleksiyon", "id", "ut", "silindi", "sunucu_zamani", "json"]);
-    sh.setFrozenRows(1);
-  }
-  return sh;
-}
-
-function satirdanDegisiklik(r) {
-  const silindi = Number(r[3]) === 1;
-  return {
-    c: String(r[0]),
-    id: String(r[1]),
-    ut: Number(r[2]),
-    del: silindi,
-    r: silindi ? null : JSON.parse(r[5]),
-  };
-}
-
-function senkron(req) {
-  const T = Date.now();
-  const sh = veriSayfasi();
-  const son = sh.getLastRow();
-  const rows = son > 1 ? sh.getRange(2, 1, son - 1, 6).getValues() : [];
-  const idx = {};
-  rows.forEach(function (r, i) {
-    idx[String(r[1])] = i;
-  });
-
-  let degisti = false;
-  const reddedilen = [];
-  (req.changes || []).forEach(function (ch) {
-    const id = String(ch.id);
-    const yeni = [ch.c, id, ch.ut, ch.del ? 1 : 0, T, ch.del ? "" : JSON.stringify(ch.r)];
-    const i = idx[id];
-    if (i === undefined) {
-      rows.push(yeni);
-      idx[id] = rows.length - 1;
-      degisti = true;
-    } else if (Number(rows[i][2]) < ch.ut) {
-      rows[i] = yeni;
-      degisti = true;
-    } else {
-      reddedilen.push(rows[i]);
-    }
-  });
-  if (degisti) sh.getRange(2, 1, rows.length, 6).setValues(rows);
-
-  const since = Number(req.since) || 0;
-  const gorulen = {};
-  const out = [];
-  rows.forEach(function (r) {
-    const st = Number(r[4]);
-    if (st > since && st !== T) {
-      gorulen[String(r[1])] = true;
-      out.push(satirdanDegisiklik(r));
-    }
-  });
-  reddedilen.forEach(function (r) {
-    if (!gorulen[String(r[1])]) out.push(satirdanDegisiklik(r));
-  });
-
-  if (req.view) {
-    gorunumYaz("Üretim (uygulama)", req.view.uretim);
-    gorunumYaz("Satış (uygulama)", req.view.satis);
-  }
-  return { ok: true, t: T, changes: out };
-}
-
-function gorunumYaz(ad, veri) {
-  if (!veri || !veri.length) return;
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(ad);
-  if (!sh) sh = ss.insertSheet(ad);
-  sh.clearContents();
-  sh.getRange(1, 1, veri.length, veri[0].length).setValues(veri);
-  sh.setFrozenRows(1);
-}
-
-// ---- Mevcut tablodaki sekmelerden içe aktarma ----
-function sade(s) {
-  return String(s)
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/ı/g, "i")
-    .toLowerCase();
-}
-
-function tarihISO(v, tz) {
-  if (v instanceof Date) return Utilities.formatDate(v, tz, "yyyy-MM-dd");
-  const m = String(v).match(/(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})/);
-  if (!m) return "";
-  return m[3] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2);
-}
-
-function sayi(v) {
-  if (typeof v === "number") return String(v);
-  return String(v).replace(",", ".").trim();
-}
-
-function iceAktar() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const tz = ss.getSpreadsheetTimeZone();
-  let u = null;
-  let s = null;
-  const adlar = [];
-  ss.getSheets().forEach(function (sh) {
-    const ad = sh.getName();
-    adlar.push(ad);
-    const n = sade(ad);
-    if (n.indexOf("(uygulama)") >= 0 || ad === VERI) return;
-    if (!u && n.indexOf("uretim") >= 0) u = sh;
-    else if (!s && n.indexOf("gonder") >= 0) s = sh;
-  });
-  if (!u || !s) {
-    return {
-      ok: false,
-      hata:
-        "Sekmeler bulunamadı. Üretim sekmesinin adında 'üretim', satış sekmesinin adında 'gönder' geçmeli. Mevcut sekmeler: " +
-        adlar.join(", "),
-    };
-  }
-
-  const uretim = [];
-  const uv = u.getLastRow() > 1 ? u.getRange(2, 1, u.getLastRow() - 1, 6).getValues() : [];
-  uv.forEach(function (r) {
-    const urun = String(r[2]).trim();
-    const tarih = tarihISO(r[0], tz);
-    if (!urun || !tarih || r[3] === "") return;
-    uretim.push({ tarih: tarih, urun: urun, adet: sayi(r[3]), dk: sayi(r[4]), fil: sayi(r[5]) });
-  });
-
-  const satis = [];
-  const sv = s.getLastRow() > 1 ? s.getRange(2, 1, s.getLastRow() - 1, 4).getValues() : [];
-  sv.forEach(function (r) {
-    const urun = String(r[1]).trim();
-    const tarih = tarihISO(r[0], tz);
-    if (!urun || !tarih || r[2] === "") return;
-    satis.push({ tarih: tarih, urun: urun, adet: sayi(r[2]), fiyat: sayi(r[3]) });
-  });
-
-  const a = s.getRange("G2").getValue();
-  return { ok: true, uretim: uretim, satis: satis, alinan: typeof a === "number" ? a : 0 };
-}
-</script>
 <script>
 const $=id=>document.getElementById(id);
-const KEY='uretim_v2';
+const KEY='uretim_v3';
 const uid=()=>'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const h32=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h*33)^s.charCodeAt(i))>>>0;return h};
 const hid=s=>h32(s).toString(36);
@@ -404,25 +213,22 @@ const fmt=(n,d=2)=>(+n).toLocaleString('tr-TR',{maximumFractionDigits:d});
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fdate=iso=>{if(!iso)return '';const[y,m,d]=iso.split('-');return `${d}/${m}/${y}`};
 const L=i=>String.fromCharCode(65+i);
+const localISO=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const nkey=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/ı/g,'i').toLowerCase().replace(/\s+/g,' ').trim();
 
 /* ---------- veri ---------- */
-function pidOf(d,name){let p=d.products.find(x=>x.ad===name);if(!p){p={id:uid(),ad:name,resim:'',cid:''};d.products.push(p)}return p.id}
+function norm(d){return Object.assign({products:[],cats:[],uretim:[],satis:[],tomb:{},set:{dk:0.2,carpan:2},alinan:'',alinanF:''},d)}
 function load(){
-  try{const d=JSON.parse(localStorage.getItem(KEY));if(d)return d}catch(e){}
-  const d={products:[],cats:[],uretim:[],satis:[],tomb:{},set:{dk:0.2,carpan:2}};
-  try{ // v1'den taşı
-    const os=JSON.parse(localStorage.getItem('uretim_set_v1'));if(os)d.set=os;
-    const old=JSON.parse(localStorage.getItem('uretim_v1'));
-    if(old)old.forEach(r=>d.uretim.push({id:uid(),tarih:r.tarih,pid:pidOf(d,r.urun),adet:String(r.adet),dk:String(r.dk),fil:String(r.fil)}));
-  }catch(e){}
-  return d;
+  try{const d=JSON.parse(localStorage.getItem(KEY));if(d)return norm(d)}catch(e){}
+  try{const o=JSON.parse(localStorage.getItem('uretim_v2'));if(o)return norm({products:o.products||[],cats:o.cats||[],set:o.set||{dk:0.2,carpan:2},mut:o.mut})}catch(e){}
+  return norm({});
 }
-let db=load();if(!db.cats)db.cats=[];if(!db.tomb)db.tomb={};
-if(db.alinan===undefined)db.alinan=String(db.satis.reduce((a,r)=>a+num(r.alinan),0)||'');
-const COLS=['products','cats','uretim','satis'];
+let db=load(),loaded=db.uretim.length>0||db.satis.length>0;
+/* ürün/kategori/ayar bulutla birleştirilir; üretim ve satış satırları doğrudan tablodan gelir */
+const COLS=['products','cats'];
 let ordC=0;
 function hashes(){const cur={};COLS.forEach(c=>db[c].forEach(r=>{const{ut,...rest}=r;cur[r.id]=JSON.stringify(rest)}));return cur}
-function metaH(){return JSON.stringify([db.set,db.alinan])}
+function metaH(){return JSON.stringify(db.set)}
 function rehash(){localStorage.setItem(KEY+'_h',JSON.stringify(hashes()));localStorage.setItem(KEY+'_m',metaH())}
 function stamp(){
   const now=Date.now();
@@ -435,10 +241,41 @@ function stamp(){
   if(localStorage.getItem(KEY+'_m')!==metaH()||!db.mut)db.mut=now;
   rehash();
 }
-function persist(){localStorage.setItem(KEY,JSON.stringify(db))}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}}
 function save(){stamp();persist();schedSync()}
 const prod=id=>db.products.find(p=>p.id===id);
 const pname=id=>prod(id)?prod(id).ad:'—';
+
+/* ürün adı ↔ tablo satırı eşleştirme */
+const CATKW=[['Kalp','Kalp'],['Yıldız','Yıldız'],['Kedi','Kedi'],['Şura','Şura'],['Milli','Milli Takım'],['Altıgen','Altıgen']];
+function catFor(name){
+  const k=CATKW.find(x=>name.includes(x[0]));if(!k)return '';
+  let c=db.cats.find(x=>x.ad===k[1]);if(!c){c={id:'sc'+hid(k[1]),ad:k[1]};db.cats.push(c)}return c.id;
+}
+function relink(){
+  let created=false;const map={};
+  db.products.forEach(p=>{const k=nkey(p.ad);if(!map[k])map[k]=p});
+  db.uretim.concat(db.satis).forEach(r=>{
+    if(!r.urun){r.pid='';return}
+    const k=nkey(r.urun);let p=map[k];
+    if(!p){p={id:'sp'+hid(k),ad:r.urun.trim(),resim:'',cid:catFor(r.urun)};db.products.push(p);map[k]=p;created=true}
+    r.pid=p.id;
+  });
+  return created;
+}
+function dedupe(){
+  const groups={};let ch=false;
+  db.products.forEach(p=>{const k=nkey(p.ad);(groups[k]=groups[k]||[]).push(p)});
+  for(const k in groups){
+    const g=groups[k];if(g.length<2)continue;
+    g.sort((a,b)=>(b.resim?1:0)-(a.resim?1:0)||(a.ord||Infinity)-(b.ord||Infinity)||(a.id<b.id?-1:1));
+    const w=g[0];
+    g.slice(1).forEach(p=>{if(!w.cid&&p.cid)w.cid=p.cid;if(!w.resim&&p.resim)w.resim=p.resim});
+    const drop=new Set(g.slice(1).map(p=>p.id));
+    db.products=db.products.filter(p=>!drop.has(p.id));ch=true;
+  }
+  return ch;
+}
 
 /* ---------- sayfa tanımları (Excel sütunları) ---------- */
 const SHEETS={
@@ -508,11 +345,11 @@ function cellHTML(sk,c,ci,ri,r){
 }
 function renderGrid(sk,el,pick){
   const S=SHEETS[sk];
-  if(!db[sk].length){el.innerHTML='<div class="empty">Kayıt yok. + ile ekle.</div>';el.onclick=null;return}
+  if(!db[sk].length){el.innerHTML='<div class="empty">'+(loaded?'Kayıt yok. + ile ekle.':'Tablodan yükleniyor...')+'</div>';el.onclick=null;return}
   let h='<table class="grid"><thead><tr><th class="rn"></th>'+S.cols.map((c,i)=>`<th>${L(i)}</th>`).join('')+'</tr><tr><th class="rn">1</th>'+S.cols.map(c=>`<th>${c.h}</th>`).join('')+'</tr></thead><tbody>';
   db[sk].forEach((r,ri)=>{
-    h+=`<tr data-r="${ri}"><td class="rn">${ri+2}</td>`;
-    S.cols.forEach((c,ci)=>{const fx=c.t==='in'&&String(r[c.k]).trim()[0]==='='?' class="fx"':'';h+=`<td data-c="${ci}"${fx}>${cellHTML(sk,c,ci,ri,r)}</td>`});
+    h+=`<tr data-r="${ri}"><td class="rn">${r.row}</td>`;
+    S.cols.forEach((c,ci)=>{const fx=c.t==='in'&&r.fx&&r.fx[c.k]?' class="fx"':'';h+=`<td data-c="${ci}"${fx}>${cellHTML(sk,c,ci,ri,r)}</td>`});
     h+='</tr>';
   });
   el.innerHTML=h+'</tbody></table>';
@@ -570,7 +407,7 @@ function drawPick(sk){
   document.querySelectorAll('[data-pk]').forEach(b=>b.classList.toggle('on',b.dataset.pk===sk));
   renderGrid(sk,$('pGrid'),(s,ci,ri)=>{
     const t=SHEETS[s].cols[ci].t;if(t!=='in'&&t!=='calc')return;
-    const ref=(s!==pickT.sk?SHEETS[s].alias[0]+'!':'')+L(ci)+(ri+2);
+    const ref=(s!==pickT.sk?SHEETS[s].alias[0]+'!':'')+L(ci)+db[s][ri].row;
     const i=$(pickT.id);i.value+=ref;ffUpdate(i.id);
     $('mPick').classList.remove('show');i.focus();
   });
@@ -590,15 +427,34 @@ function fillSel(id,val){
   if(val)s.value=val;
 }
 
+/* ---------- tabloya yazma ---------- */
+let writing=false;
+async function writeOp(btn,body,done){
+  const cf=cfg();
+  if(!cf.url||!cf.key){alert('Önce Ayarlar bölümünden anahtarı girip bağlan.');return}
+  if(writing)return;writing=true;
+  const old=btn.textContent;btn.textContent='Kaydediliyor...';btn.disabled=true;
+  try{
+    const res=await post(cf.url,Object.assign({key:cf.key},body));
+    if(res.celisme){applyRows(res);alert('Tabloda bu satır başka bir yerden değiştirilmiş. Güncel hali yüklendi, işlemi tekrar yap.');if(done)done();return}
+    if(!res.ok)throw new Error(res.hata||'hata');
+    applyRows(res);setStat('ok');if(done)done();
+  }catch(e){alert('Kaydedilemedi: '+(e.message||e))}
+  finally{writing=false;btn.textContent=old;btn.disabled=false}
+}
+const expU=r=>({t:r.tarih,u:r.urun,a:r.adet,d:r.dk,f:r.fil});
+const expS=r=>({t:r.tarih,u:r.urun,a:r.adet,p:r.fiyat});
+const fv=(r,k)=>(r.fx&&r.fx[k])||r[k]||'';
+
 /* ---------- üretim formu ---------- */
 let editU=null;
 function setFF(id,v){$(id).value=v;ffUpdate(id)}
 function openU(ri){
   editU=ri==null?null:ri;const r=editU!=null?db.uretim[editU]:null;
-  $('uTitle').textContent=r?`Üretim düzenle (satır ${editU+2})`:'Yeni üretim';
-  $('fuTarih').value=r?r.tarih:new Date().toISOString().slice(0,10);
+  $('uTitle').textContent=r?`Üretim düzenle (satır ${r.row})`:'Yeni üretim';
+  $('fuTarih').value=r&&r.tarih?r.tarih:localISO();
   fillSel('fuUrun',r?r.pid:(db.uretim.length?db.uretim[db.uretim.length-1].pid:''));
-  setFF('fuAdet',r?r.adet:'');setFF('fuDk',r?r.dk:'');setFF('fuFil',r?r.fil:'');
+  setFF('fuAdet',r?fv(r,'adet'):'');setFF('fuDk',r?fv(r,'dk'):'');setFF('fuFil',r?fv(r,'fil'):'');
   $('uDel').classList.toggle('hide',!r);previews();$('mU').classList.add('show');
 }
 function g(id,sk){try{return evalInput($(id).value,sk,new Set())}catch(e){return NaN}}
@@ -611,30 +467,40 @@ function previews(){
   $('csTop').textContent=o(sa*sf);
 }
 $('uSave').onclick=()=>{
-  const r={tarih:$('fuTarih').value,pid:$('fuUrun').value,adet:$('fuAdet').value.trim(),dk:$('fuDk').value.trim(),fil:$('fuFil').value.trim()};
-  if(!r.tarih||!r.pid||!r.adet){alert('Tarih, ürün ve adet gerekli.');return}
-  if(editU!=null)Object.assign(db.uretim[editU],r);else{r.id=uid();db.uretim.push(r)}
-  save();render();$('mU').classList.remove('show');
+  const p=prod($('fuUrun').value);
+  const vals={t:$('fuTarih').value,u:p?p.ad:'',a:$('fuAdet').value.trim(),d:$('fuDk').value.trim(),f:$('fuFil').value.trim()};
+  if(!vals.t||!vals.u||!vals.a){alert('Tarih, ürün ve adet gerekli.');return}
+  const rec=editU!=null?db.uretim[editU]:null;
+  writeOp($('uSave'),{action:'op',sheet:'uretim',kind:rec?'update':'add',row:rec?rec.row:undefined,expect:rec?expU(rec):undefined,vals},()=>$('mU').classList.remove('show'));
 };
-$('uDel').onclick=()=>{if(confirm('Bu satır silinsin mi?\nNot: alttaki satırların numarası bir azalır, formüllerde satır referansı kullandıysan kontrol et.')){db.uretim.splice(editU,1);save();render();$('mU').classList.remove('show')}};
+$('uDel').onclick=()=>{
+  const rec=db.uretim[editU];if(!rec)return;
+  if(!confirm('Bu satır Google tablosundan da silinecek ve alttaki satırlar yukarı kayacak. Devam?'))return;
+  writeOp($('uDel'),{action:'op',sheet:'uretim',kind:'delete',row:rec.row,expect:expU(rec)},()=>$('mU').classList.remove('show'));
+};
 
 /* ---------- satış formu ---------- */
 let editS=null;
 function openS(ri){
   editS=ri==null?null:ri;const r=editS!=null?db.satis[editS]:null;
-  $('sTitle').textContent=r?`Satış düzenle (satır ${editS+2})`:'Yeni satış';
-  $('fsTarih').value=r?r.tarih:new Date().toISOString().slice(0,10);
+  $('sTitle').textContent=r?`Satış düzenle (satır ${r.row})`:'Yeni satış';
+  $('fsTarih').value=r&&r.tarih?r.tarih:localISO();
   fillSel('fsUrun',r?r.pid:'');
-  setFF('fsAdet',r?r.adet:'');setFF('fsFiyat',r?r.fiyat:'');
+  setFF('fsAdet',r?fv(r,'adet'):'');setFF('fsFiyat',r?fv(r,'fiyat'):'');
   $('sDel').classList.toggle('hide',!r);previews();$('mS').classList.add('show');
 }
 $('sSave').onclick=()=>{
-  const r={tarih:$('fsTarih').value,pid:$('fsUrun').value,adet:$('fsAdet').value.trim(),fiyat:$('fsFiyat').value.trim()};
-  if(!r.tarih||!r.pid||!r.adet){alert('Tarih, ürün ve adet gerekli.');return}
-  if(editS!=null)Object.assign(db.satis[editS],r);else{r.id=uid();db.satis.push(r)}
-  save();render();$('mS').classList.remove('show');
+  const p=prod($('fsUrun').value);
+  const vals={t:$('fsTarih').value,u:p?p.ad:'',a:$('fsAdet').value.trim(),p:$('fsFiyat').value.trim()};
+  if(!vals.t||!vals.u||!vals.a){alert('Tarih, ürün ve adet gerekli.');return}
+  const rec=editS!=null?db.satis[editS]:null;
+  writeOp($('sSave'),{action:'op',sheet:'satis',kind:rec?'update':'add',row:rec?rec.row:undefined,expect:rec?expS(rec):undefined,vals},()=>$('mS').classList.remove('show'));
 };
-$('sDel').onclick=()=>{if(confirm('Bu satış silinsin mi?')){db.satis.splice(editS,1);save();render();$('mS').classList.remove('show')}};
+$('sDel').onclick=()=>{
+  const rec=db.satis[editS];if(!rec)return;
+  if(!confirm('Bu satış Google tablosundan da silinecek. Devam?'))return;
+  writeOp($('sDel'),{action:'op',sheet:'satis',kind:'delete',row:rec.row,expect:expS(rec)},()=>$('mS').classList.remove('show'));
+};
 
 /* ---------- satış özeti ---------- */
 function toplamSatis(){let t=0;db.satis.forEach((r,i)=>t+=safe('satis',4,i));return t}
@@ -645,8 +511,8 @@ function renderSatisStats(){
     <div class="stat" data-alinan="1"><b>${fmt(a)} ₺ ✎</b><span>ALINAN BEDEL</span></div>
     <div class="stat"><b style="color:${k>0.005?'var(--dn)':'var(--ok)'}">${fmt(k)} ₺</b><span>KALAN</span></div>`;
 }
-$('sStats').onclick=e=>{if(e.target.closest('[data-alinan]')){setFF('faAlinan',db.alinan||'');$('mA').classList.add('show')}};
-$('aSave').onclick=()=>{db.alinan=$('faAlinan').value.trim();save();render();$('mA').classList.remove('show')};
+$('sStats').onclick=e=>{if(e.target.closest('[data-alinan]')){setFF('faAlinan',db.alinanF||db.alinan||'');$('mA').classList.add('show')}};
+$('aSave').onclick=()=>writeOp($('aSave'),{action:'alinan',val:$('faAlinan').value.trim()},()=>$('mA').classList.remove('show'));
 
 /* ---------- ürünler ---------- */
 let editP=null,pImg='',pCb=null;
@@ -718,17 +584,32 @@ $('fpFile').onchange=e=>{
   img.src=url;
 };
 $('pRmImg').onclick=()=>{pImg='';showPrev()};
-$('pSave').onclick=()=>{
+const prodUsed=id=>db.uretim.some(r=>r.pid===id)||db.satis.some(r=>r.pid===id);
+$('pSave').onclick=async()=>{
   const ad=$('fpAd').value.trim();if(!ad){alert('Ürün adı gerekli.');return}
-  let id=editP;
-  const cid=$('fpCat').value;
-  if(editP){const p=prod(editP);p.ad=ad;p.resim=pImg;p.cid=cid}else{id=uid();db.products.push({id,ad,resim:pImg,cid})}
+  const k=nkey(ad);
+  if(db.products.some(p=>p.id!==editP&&nkey(p.ad)===k)){alert('Bu isimde bir ürün zaten var.');return}
+  const cid=$('fpCat').value;let id=editP;
+  if(editP){
+    const p=prod(editP),eski=p.ad;
+    if(eski!==ad&&prodUsed(p.id)){
+      const cf=cfg();
+      if(!cf.url||!cf.key){alert('Adı değiştirmek için önce bağlan.');return}
+      p.ad=ad;
+      const btn=$('pSave'),old=btn.textContent;btn.textContent='Kaydediliyor...';btn.disabled=true;writing=true;
+      try{
+        const res=await post(cf.url,{key:cf.key,action:'rename',eski,yeni:ad});
+        if(!res.ok)throw new Error(res.hata||'hata');
+        p.resim=pImg;p.cid=cid;applyRows(res);
+      }catch(e){p.ad=eski;alert('Ad değiştirilemedi: '+(e.message||e));return}
+      finally{writing=false;btn.textContent=old;btn.disabled=false}
+    }else{p.ad=ad;p.resim=pImg;p.cid=cid}
+  }else{id=uid();db.products.push({id,ad,resim:pImg,cid})}
   save();render();$('mProd').classList.remove('show');
   if(pCb)pCb(id);pCb=null;
 };
 $('pDel').onclick=()=>{
-  const used=db.uretim.some(r=>r.pid===editP)||db.satis.some(r=>r.pid===editP);
-  if(used){alert('Bu ürün üretim veya satış kayıtlarında kullanılıyor. Önce o kayıtları sil.');return}
+  if(prodUsed(editP)){alert('Bu ürün üretim veya satış kayıtlarında kullanılıyor. Önce o kayıtları sil.');return}
   if(confirm('Ürün silinsin mi?')){db.products=db.products.filter(p=>p.id!==editP);save();render();$('mProd').classList.remove('show')}
 };
 
@@ -752,7 +633,19 @@ function renderSummary(){
 }
 
 /* ---------- ayarlar / yedek ---------- */
-$('btnSet').onclick=()=>{$('sDk').value=db.set.dk;$('sCarpan').value=db.set.carpan;$('mSet').classList.add('show')};
+const SKEY='uretim_sync';
+const DEF=window.URETIM_CFG||{};
+const rawCfg=()=>{try{return JSON.parse(localStorage.getItem(SKEY))||{}}catch(e){return {}}};
+const setCfg=c=>localStorage.setItem(SKEY,JSON.stringify(c));
+const cfg=()=>{const c=rawCfg();return Object.assign({},c,{url:DEF.url||c.url||'',key:c.key||DEF.key||''})};
+function openSettings(){
+  const c=cfg();
+  $('sDk').value=db.set.dk;$('sCarpan').value=db.set.carpan;
+  $('syUrlBox').classList.toggle('hide',!!DEF.url);
+  $('syUrl').value=c.url||'';$('syKey').value=c.key||'';
+  $('mSet').classList.add('show');
+}
+$('btnSet').onclick=openSettings;
 $('setSave').onclick=()=>{db.set.dk=num($('sDk').value);db.set.carpan=num($('sCarpan').value)||2;save();render();$('mSet').classList.remove('show')};
 function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
 function csv(sk){
@@ -765,148 +658,50 @@ function csv(sk){
   dl(sk+'.csv','﻿'+head+'\n'+lines.join('\n'),'text/csv');
 }
 $('exCsvU').onclick=()=>csv('uretim');$('exCsvS').onclick=()=>csv('satis');
-$('exJson').onclick=()=>dl('uretim-yedek.json',JSON.stringify(db),'application/json');
+$('exJson').onclick=()=>dl('uretim-urun-yedek.json',JSON.stringify({products:db.products,cats:db.cats,set:db.set}),'application/json');
 $('imJson').onclick=()=>$('file').click();
-$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);if(!d.products||!d.uretim)throw 0;if(!confirm('Yedekteki kayıtlar şimdiki kayıtların yerine geçecek (bağlıysan bulutta da). Devam?'))return;db=d;if(!db.satis)db.satis=[];if(!db.cats)db.cats=[];if(!db.tomb)db.tomb={};save();render();alert('Yüklendi.')}catch(x){alert('Dosya okunamadı.')}};rd.readAsText(f)};
-$('clear').onclick=()=>{if(confirm('Ürünler, üretim ve satış dahil HER ŞEY silinsin mi? Bağlıysan bulutta ve diğer cihazlarda da silinir.')){db={products:[],cats:[],uretim:[],satis:[],tomb:db.tomb,set:db.set,alinan:'',mut:db.mut};save();render();$('mSet').classList.remove('show')}};
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);if(!d.products)throw 0;if(!confirm('Yedekteki ürünler, kategoriler ve ayarlar şimdikilerin yerine geçecek. Üretim ve satış kayıtları tablodan okunur. Devam?'))return;db.products=d.products;db.cats=d.cats||[];if(d.set)db.set=d.set;relink();save();render();alert('Yüklendi.')}catch(x){alert('Dosya okunamadı.')}};rd.readAsText(f)};
 
-const SEED_U=`2026-05-30|Kalp Anahtarlık Kırmızı|23|396|167
-2026-05-30|Milli Takım Anahtarlık|43|620|160
-2026-05-31|Kalp Anahtarlık Kırmızı|32|544|232
-2026-06-17|Kalp Anahtarlık Kırmızı|31|527|224.75
-2026-06-17|Milli Takım Anahtarlık|46|700|180
-2026-07-02|Hareketli Altıgen Anahtarlık|30|446|196.23
-2026-07-02|Hareketli Kedi|21|738|230
-2026-07-06|Hareketli Kedi|21|738|230
-2026-07-08|Yıldız Anahtarlık Turuncu|30|431|164.6
-2026-07-14|Kalp Anahtarlık Turuncu|32|544|232
-2026-07-17|Kalp Anahtarlık Turuncu|50|342|296
-2026-07-17|Hareketli Kedi Sarı|21|736|229
-2026-07-25|Hareketli Kalp Sarı|16|272|116
-2026-07-25|Yıldız Anahtarlık Sarı|30|431|164.6
-2026-07-29|Şura Spot|30|420|126
-2026-08-01|Yıldız Anahtarlık Kırmızı|30|431|164.6
-2026-08-02|Kalp Anahtarlık Kırmızı|16|272|116
-2026-08-04|Kalp Anahtarlık Kırmızı|32|544|232
-2026-08-07|Kalp Anahtarlık Kırmızı|16|272|116
-2026-08-08|Kalp Anahtarlık Kırmızı|16|272|116
-2026-08-12|Kalp Anahtarlık Kırmızı|16|272|116
-2026-08-13|Kalp Anahtarlık Kırmızı|16|272|116
-2026-08-14|Yıldız Anahtarlık Kırmızı|30|431|164.6
-2026-08-14|Şura Spot|50|660|216
-2026-08-15|Yıldız Anahtarlık Altın|60|862|329.2
-2026-08-16|Yıldız Anahtarlık Altın|60|862|329.2
-2026-09-02|Yıldız Anahtarlık Yeşil|20|287.3|109.73
-2026-09-03|Kalp Anahtarlık Yeşil|16|272|116
-2026-09-03|Yıldız Anahtarlık Yeşil|30|431|164.6
-2026-09-10|Yıldız Anahtarlık Yeşil|30|431|164.6
-2026-09-11|Yıldız Anahtarlık Yeşil|30|431|164.6
-2026-09-15|Kalp Anahtarlık Kahverengi|32|400|172
-2026-09-18|Kalp Anahtarlık Kahverengi|16|200|86
-2026-09-19|Kalp Anahtarlık Beyaz|16|200|86
-2026-09-22|Yıldız Anahtarlık Beyaz|30|278|131
-2026-09-24|Kalp Anahtarlık Kahverengi|32|400|172
-2026-09-28|Yıldız Anahtarlık Kahverengi|30|278|131
-2026-09-30|Yıldız Anahtarlık Kahverengi|30|278|131
-2026-10-02|Yıldız Anahtarlık Kahverengi|30|278|131
-2026-10-03|Yıldız Anahtarlık Kahverengi|30|278|131
-2026-10-16|Yıldız Anahtarlık Kırmızı|30|278|131
-2026-10-17|Kalp Anahtarlık Kırmızı|16|200|86
-2026-10-19|Kalp Anahtarlık Açık Pembe|16|200|86
-2026-10-21|Kalp Anahtarlık Mavi|16|200|86
-2026-10-22|Kalp Anahtarlık Açık Pembe|16|200|86`;
-const SEED_S=`2026-05-31|Milli Takım Anahtarlık|43|13.25
-2026-05-31|Kalp Anahtarlık Kırmızı|23|21.5
-2026-05-31|Kalp Anahtarlık Kırmızı|32|21.5
-2026-06-17|Milli Takım Anahtarlık|46|13.25
-2026-06-18|Kalp Anahtarlık Kırmızı|31|21.5
-2026-07-02|Hareketli Altıgen Anahtarlık|30|19
-2026-07-06|Hareketli Kedi|21|36
-2026-07-09|Hareketli Kedi|21|36
-2026-07-09|Yıldız Anahtarlık Turuncu|30|17
-2026-07-15|Kalp Anahtarlık Turuncu|32|21.5
-2026-07-17|Kalp Anahtarlık Turuncu|50|21.5
-2026-07-18|Hareketli Kedi Sarı|21|36
-2026-07-18|Hareketli Kalp Sarı|16|23.5
-2026-07-18|Yıldız Anahtarlık Sarı|30|16.72
-2026-07-29|Şura Spot|30|15
-2026-08-03|Yıldız Anahtarlık Turuncu|16|16.72
-2026-08-07|Kalp Anahtarlık Kırmızı|32|21.5
-2026-08-10|Kalp Anahtarlık Kırmızı|32|21.5
-2026-08-12|Kalp Anahtarlık Kırmızı|16|21.5
-2026-08-14|Kalp Anahtarlık Kırmızı|16|21.5
-2026-08-15|Şura Spot|50|12
-2026-08-17|Yıldız Anahtarlık Altın|120|16.72
-2026-09-02|Yıldız Anahtarlık Yeşil|20|16.72
-2026-09-03|Kalp Anahtarlık Yeşil|15|21.5
-2026-09-03|Yıldız Anahtarlık Yeşil|29|16.72
-2026-09-12|Yıldız Anahtarlık Yeşil|30|16.72
-2026-09-14|Yıldız Anahtarlık Yeşil|30|16.72
-2026-09-16|Kalp Anahtarlık Kahverengi|32|15.75
-2026-09-21|Kalp Anahtarlık Kahverengi|16|15.75
-2026-09-21|Kalp Anahtarlık Beyaz|16|15.75
-2026-09-23|Yıldız Anahtarlık Beyaz|30|12.45
-2026-09-26|Kalp Anahtarlık Kahverengi|32|15.75
-2026-09-29|Yıldız Anahtarlık Kahverengi|30|12.45
-2026-10-01|Yıldız Anahtarlık Kahverengi|30|12.45
-2026-10-02|Yıldız Anahtarlık Kahverengi|30|12.45
-2026-10-05|Yıldız Anahtarlık Kahverengi|30|12.45
-2026-10-17|Yıldız Anahtarlık Kırmızı|30|12.45
-2026-10-19|Kalp Anahtarlık Kırmızı|16|15.75
-2026-10-19|Kalp Anahtarlık Açık Pembe|16|15.75
-2026-10-19|Kalp Anahtarlık Mavi|16|15.75
-2026-10-23|Kalp Anahtarlık Açık Pembe|16|15.75`;
-const CATKW=[['Kalp','Kalp'],['Yıldız','Yıldız'],['Kedi','Kedi'],['Şura','Şura'],['Milli','Milli Takım'],['Altıgen','Altıgen']];
-function catFor(name){
-  const k=CATKW.find(x=>name.includes(x[0]));if(!k)return '';
-  let c=db.cats.find(x=>x.ad===k[1]);if(!c){c={id:'sc'+hid(k[1]),ad:k[1]};db.cats.push(c)}return c.id;
-}
-function seedProd(name){
-  let p=db.products.find(x=>x.ad===name);
-  if(!p){p={id:'sp'+hid(name),ad:name,resim:'',cid:''};db.products.push(p)}
-  if(!p.cid)p.cid=catFor(name);
-  return p.id;
-}
-$('seed').onclick=()=>{
-  if((db.uretim.length||db.satis.length)&&!confirm('Mevcut üretim ve satış kayıtları silinip tablodaki kayıtlar yüklenecek. Ürün resimleri ve kategoriler korunur. Devam?'))return;
-  db.uretim=[];db.satis=[];
-  SEED_U.split('\n').forEach((l,i)=>{const[t,u,a,d,f]=l.split('|');db.uretim.push({id:'su'+i,ord:i+1,tarih:t,pid:seedProd(u),adet:a,dk:d,fil:f})});
-  SEED_S.split('\n').forEach((l,i)=>{const[t,u,a,f]=l.split('|');db.satis.push({id:'ss'+i,ord:i+1,tarih:t,pid:seedProd(u),adet:a,fiyat:f})});
-  save();render();$('mSet').classList.remove('show');
-};
-
-/* ---------- bulut senkron (Google Sheets) ---------- */
-const SKEY='uretim_sync';
-const cfg=()=>{try{return JSON.parse(localStorage.getItem(SKEY))||{}}catch(e){return {}}};
-const setCfg=c=>localStorage.setItem(SKEY,JSON.stringify(c));
-let syncing=false,again=false,syT=null;
+/* ---------- bulut: tablo okuma + ürün/ayar birleştirme ---------- */
+let busy=false,again=false,tickN=0,syT=null;
 function setStat(st,msg){
   const c=cfg(),el=$('syncChip');
-  if(!c.url){el.classList.add('hide');$('syInfo').textContent='';return}
+  if(!c.url||!c.key){el.classList.add('hide');return}
   el.classList.remove('hide');
-  el.textContent=st==='sync'?'⏳ senkron':st==='ok'?'☁️ ✓':'⚠️ senkron yok';
+  el.textContent=st==='sync'?'⏳ yenileniyor':st==='ok'?'☁️ ✓':'⚠️ bağlantı yok';
   el.title=msg||'';
   const i=$('syInfo');i.className='hint'+(st==='err'?' err':'');
-  i.textContent=st==='ok'?'Bağlı. Son senkron: '+new Date().toLocaleTimeString('tr-TR'):st==='err'?'Hata: '+msg:'';
+  i.textContent=st==='ok'?'Bağlı. Son yenileme: '+new Date().toLocaleTimeString('tr-TR'):st==='err'?'Hata: '+msg:'';
 }
 async function post(url,body){
-  const r=await fetch(url,{method:'POST',body:JSON.stringify(body),redirect:'follow'});
-  const t=await r.text();
-  try{return JSON.parse(t)}catch(e){throw new Error('Sunucu yanıtı anlaşılamadı. Adres doğru mu, "Herkes" erişimiyle dağıttın mı?')}
+  const ac=new AbortController(),t=setTimeout(()=>ac.abort(),30000);
+  try{
+    const r=await fetch(url,{method:'POST',body:JSON.stringify(body),redirect:'follow',signal:ac.signal});
+    const txt=await r.text();
+    try{return JSON.parse(txt)}catch(e){throw new Error('Sunucu yanıtı anlaşılamadı. Adres doğru mu, "Herkes" erişimiyle dağıttın mı?')}
+  }catch(e){
+    if(e.name==='AbortError')throw new Error('Sunucu zamanında yanıt vermedi');
+    if(e instanceof TypeError)throw new Error('İnternet bağlantısı yok ya da adres hatalı');
+    throw e;
+  }finally{clearTimeout(t)}
 }
-function buildView(){
-  const U=SHEETS.uretim,S=SHEETS.satis;
-  const row=(sk,r,ri)=>{const S2=SHEETS[sk];return S2.cols.map((c,ci)=>({c,ci})).filter(x=>x.c.t!=='img').map(({c,ci})=>c.t==='date'?fdate(r.tarih):c.t==='prod'?pname(r.pid):+(+safe(sk,ci,ri)).toFixed(4))};
-  const u=[U.cols.filter(c=>c.t!=='img').map(c=>c.h)];
-  db.uretim.forEach((r,ri)=>u.push(row('uretim',r,ri)));
-  const t=toplamSatis(),a=alinanVal();
-  const s=[S.cols.map(c=>c.h).concat(['TOPLAM TUTAR','ALINAN BEDEL','KALAN'])];
-  db.satis.forEach((r,ri)=>{const x=row('satis',r,ri);s.push(ri===0?x.concat([+t.toFixed(4),+a.toFixed(4),+(t-a).toFixed(4)]):x)});
-  return {uretim:u,satis:s};
+function toRec(tip,x){
+  const fx={};
+  if(x.x){const m=tip==='u'?{a:'adet',d:'dk',f:'fil'}:{a:'adet',p:'fiyat'};for(const k in x.x)if(m[k])fx[m[k]]=x.x[k]}
+  return tip==='u'?{row:x.r,tarih:x.t,urun:x.u,adet:x.a,dk:x.d,fil:x.f,fx}:{row:x.r,tarih:x.t,urun:x.u,adet:x.a,fiyat:x.p,fx};
+}
+function applyRows(r){
+  db.uretim=(r.uretim||[]).map(x=>toRec('u',x));
+  db.satis=(r.satis||[]).map(x=>toRec('s',x));
+  db.alinan=r.alinan?r.alinan.v:'';db.alinanF=r.alinan?r.alinan.x:'';
+  loaded=true;
+  if(r.rev){const c=rawCfg();c.rev=r.rev;setCfg(c)}
+  if(relink())save();else persist();
+  render();
 }
 function applyRemote(chs){
   chs.forEach(ch=>{
-    if(ch.c==='meta'){if(ch.ut>(db.mut||0)){db.set=ch.r.set;db.alinan=ch.r.alinan;db.mut=ch.ut}return}
+    if(ch.c==='meta'){if(ch.ut>(db.mut||0)&&ch.r&&ch.r.set){db.set=ch.r.set;db.mut=ch.ut}return}
     let col=null,loc=null;
     COLS.forEach(c=>{const x=db[c].find(r=>r.id===ch.id);if(x){col=c;loc=x}});
     const tl=db.tomb[ch.id]||0;
@@ -920,70 +715,60 @@ function applyRemote(chs){
     }
   });
   COLS.forEach(c=>db[c].sort((a,b)=>(a.ord||0)-(b.ord||0)));
-  rehash();persist();render();
+  rehash();
+  if(dedupe())stamp();
+  persist();render();
 }
-async function sync(){
-  const cf=cfg();if(!cf.url)return '';
-  if(syncing){again=true;return ''}
-  syncing=true;setStat('sync');let err='';
+function needV(){const lp=rawCfg().lp||0;return COLS.some(c=>db[c].some(r=>(r.ut||0)>lp))||Object.values(db.tomb).some(t=>t>lp)||(db.mut||0)>lp}
+async function vSync(){
+  const cf=cfg(),start=Date.now(),lp=cf.lp||0,changes=[];
+  COLS.forEach(c=>db[c].forEach(r=>{if((r.ut||0)>lp)changes.push({c,id:r.id,ut:r.ut,r})}));
+  for(const id in db.tomb)if(db.tomb[id]>lp)changes.push({c:'x',id,ut:db.tomb[id],del:true});
+  if((db.mut||0)>lp)changes.push({c:'meta',id:'meta',ut:db.mut,r:{set:db.set}});
+  const res=await post(cf.url,{key:cf.key,action:'sync',since:cf.since||0,changes});
+  if(!res.ok)throw new Error(res.hata||'bilinmeyen hata');
+  applyRemote(res.changes||[]);
+  const c2=rawCfg();c2.since=res.t;c2.lp=start;setCfg(c2);
+}
+async function tick(){
+  const cf=cfg();if(!cf.url||!cf.key)return '';
+  if(busy||writing){again=true;return ''}
+  busy=true;let err='';
   try{
-    const start=Date.now(),lp=cf.lp||0,changes=[];
-    COLS.forEach(c=>db[c].forEach(r=>{if((r.ut||0)>lp)changes.push({c,id:r.id,ut:r.ut,r})}));
-    for(const id in db.tomb)if(db.tomb[id]>lp)changes.push({c:'x',id,ut:db.tomb[id],del:true});
-    if((db.mut||0)>lp)changes.push({c:'meta',id:'meta',ut:db.mut,r:{set:db.set,alinan:db.alinan}});
-    const view=buildView(),vh=h32(JSON.stringify(view));
-    const body={key:cf.key,action:'sync',since:cf.since||0,changes};
-    if(vh!==cf.vh)body.view=view;
-    const res=await post(cf.url,body);
-    if(!res.ok)throw new Error(res.hata||'bilinmeyen hata');
-    applyRemote(res.changes||[]);
-    const c2=cfg();c2.since=res.t;c2.lp=start;c2.vh=vh;setCfg(c2);
-    setStat('ok');
+    const r=await post(cf.url,{key:cf.key,action:'rows',rev:cf.rev||''});
+    if(!r.ok)throw new Error(r.hata||'bilinmeyen hata');
+    const changed=!r.same;
+    if(changed||needV()||tickN%6===0)await vSync();
+    if(changed)applyRows(r);
+    tickN++;setStat('ok');
   }catch(e){err=e.message||String(e);setStat('err',err)}
-  finally{syncing=false;if(again){again=false;sync()}}
+  finally{busy=false;if(again){again=false;setTimeout(tick,200)}}
   return err;
 }
-function schedSync(){if(!cfg().url)return;clearTimeout(syT);syT=setTimeout(sync,1500)}
-$('syncChip').onclick=()=>sync();
-$('syCopy').onclick=async()=>{
-  const k=$('syKey').value.trim();
-  if(k.length<4){alert('Önce en az 4 karakterlik bir anahtar yaz.');return}
-  const code=$('gsCode').textContent.replace('"BURAYA_ANAHTAR"',JSON.stringify(k));
-  try{await navigator.clipboard.writeText(code);alert('Kod kopyalandı. Google tablosunda Uzantılar > Apps Script içine yapıştır.')}
-  catch(e){const t=document.createElement('textarea');t.value=code;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();alert('Kod kopyalandı.')}
-};
+function schedSync(){if(!cfg().url)return;clearTimeout(syT);syT=setTimeout(tick,1500)}
+async function yenile(){const c=rawCfg();c.rev='';setCfg(c);setStat('sync');return tick()}
+$('syncChip').onclick=()=>yenile();
 $('syConnect').onclick=async()=>{
-  const url=$('syUrl').value.trim(),key=$('syKey').value.trim();
+  const key=$('syKey').value.trim();
+  let url=DEF.url||$('syUrl').value.trim();
   if(!/^https:\/\/script\.google\.com\/.+\/exec/.test(url)){alert('Adres https://script.google.com/.../exec şeklinde olmalı.');return}
   if(!key){alert('Anahtarı yaz.');return}
-  if(db.products.length||db.uretim.length||db.satis.length){stamp();persist()}
-  setCfg({url,key,since:0,lp:0,vh:0});
-  const err=await sync();
-  if(err){alert('Bağlanamadı: '+err)}else{alert('Bağlandı. Kayıtlar senkronlandı.')}
+  const c=rawCfg();c.key=key;if(!DEF.url)c.url=url;c.rev='';c.since=0;c.lp=0;setCfg(c);
+  const err=await yenile();
+  if(err)alert('Bağlanamadı: '+err);else{alert('Bağlandı.');$('mSet').classList.remove('show')}
 };
-$('syNow').onclick=async()=>{if(!cfg().url){alert('Önce bağlan.');return}const e=await sync();if(e)alert('Hata: '+e)};
-$('syOff').onclick=()=>{if(confirm('Bağlantı kesilsin mi? Kayıtlar bu cihazda kalır.')){localStorage.removeItem(SKEY);setStat('');$('syUrl').value=''}};
-$('syImport').onclick=async()=>{
-  const c=cfg();if(!c.url){alert('Önce bağlan.');return}
-  if((db.uretim.length||db.satis.length)&&!confirm('Mevcut üretim ve satış kayıtları silinip Google tablosundaki kayıtlar yüklenecek. Ürün resimleri ve kategoriler korunur. Devam?'))return;
-  try{
-    const r=await post(c.url,{key:c.key,action:'import'});
-    if(!r.ok)throw new Error(r.hata||'hata');
-    db.uretim=[];db.satis=[];
-    r.uretim.forEach((x,i)=>db.uretim.push({id:'su'+i,ord:i+1,tarih:x.tarih,pid:seedProd(x.urun),adet:x.adet,dk:x.dk,fil:x.fil}));
-    r.satis.forEach((x,i)=>db.satis.push({id:'ss'+i,ord:i+1,tarih:x.tarih,pid:seedProd(x.urun),adet:x.adet,fiyat:x.fiyat}));
-    if(r.alinan)db.alinan=String(r.alinan);
-    save();render();$('mSet').classList.remove('show');
-    alert('İçe aktarıldı: '+r.uretim.length+' üretim, '+r.satis.length+' satış.');
-  }catch(e){alert('İçe aktarılamadı: '+e.message)}
-};
-$('btnSet').addEventListener('click',()=>{const c=cfg();$('syUrl').value=c.url||'';$('syKey').value=c.key||''});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cfg().url)sync()});
-window.addEventListener('online',()=>{if(cfg().url)sync()});
-setInterval(()=>{if(!document.hidden&&cfg().url)sync()},30000);
+$('syNow').onclick=async()=>{if(!cfg().url||!cfg().key){alert('Önce anahtarı girip bağlan.');return}const e=await yenile();if(e)alert('Hata: '+e)};
+$('syOff').onclick=()=>{if(confirm('Anahtar bu cihazdan silinsin mi? Tabloya erişim durur.')){const c=rawCfg();delete c.key;setCfg(c);setStat('');$('syKey').value=''}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cfg().url)tick()});
+window.addEventListener('online',()=>{if(cfg().url)tick()});
+setInterval(()=>{if(!document.hidden&&cfg().url)tick()},10000);
 
-render();
-if(cfg().url){setStat('sync');sync()}
+relink();render();
+if(cfg().url&&cfg().key){tick()}
+else{
+  $('syText').textContent=cfg().url?'Bu cihazda ilk kez açıyorsun: Apps Script\'e yazdığın anahtarı gir, bir daha sorulmaz.':'Adres bulunamadı. GitHub deposuna ayar.js dosyasını ekle ya da adresi aşağıya yaz.';
+  setTimeout(openSettings,300);
+}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
